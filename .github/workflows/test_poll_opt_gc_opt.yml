@@ -88,8 +88,9 @@ jobs:
       - name: Run unit tests for packages
         run: go test $(go list ./... | tail -n +2)
 
+      # Hosted macOS runners cannot send IPv4 multicast: https://github.com/actions/runner-images/issues/10924
       - name: Run integration tests with -tags=poll_opt
-        run: go test -v -tags=poll_opt,gc_opt -coverprofile="codecov.report" -covermode=atomic -timeout 10m -failfast
+        run: go test -v -tags=poll_opt,gc_opt ${{ runner.os == 'macOS' && '-skip=^TestServeMulticast$/^IPv4$' || '' }} -coverprofile="codecov.report" -covermode=atomic -timeout 10m -failfast
 
       - name: Upload the code coverage report to codecov.io
         uses: codecov/codecov-action@v5
