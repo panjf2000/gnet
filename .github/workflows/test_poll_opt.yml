@@ -42,7 +42,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '^1.20'
+          go-version: '1.26'
           cache: false
 
       - name: Setup and run golangci-lint
@@ -58,7 +58,7 @@ jobs:
         go: ['1.20', '1.26']
         os:
           - ubuntu-latest
-          - macos-14 # check out this issue: https://github.com/actions/runner-images/issues/10924
+          - macos-15 # multicast limitation: https://github.com/actions/runner-images/issues/10924
     name: Go ${{ matrix.go }} @ ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -88,8 +88,9 @@ jobs:
       - name: Run unit tests for packages
         run: go test $(go list ./... | tail -n +2)
 
+      # Hosted macOS runners cannot send multicast: https://github.com/actions/runner-images/issues/10924
       - name: Run integration tests with -tags=poll_opt
-        run: go test -v -tags=poll_opt -coverprofile="codecov.report" -covermode=atomic -timeout 10m -failfast
+        run: go test -v -tags=poll_opt ${{ runner.os == 'macOS' && '-skip=^TestServeMulticast$' || '' }} -coverprofile="codecov.report" -covermode=atomic -timeout 10m -failfast
 
       - name: Upload the code coverage report to codecov.io
         uses: codecov/codecov-action@v5
