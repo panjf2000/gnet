@@ -207,16 +207,18 @@ func (llb *Buffer) ReadFrom(r io.Reader) (n int64, err error) {
 			panic("Buffer.ReadFrom: reader returned negative count from Read")
 		}
 		n += int64(m)
-		b = b[:m]
-		if err == io.EOF {
+		// Keep the bytes read even if r also returned an error.
+		if m > 0 {
+			llb.pushBack(&node{buf: b[:m]})
+		} else {
 			bsPool.Put(b)
+		}
+		if err == io.EOF {
 			return n, nil
 		}
 		if err != nil {
-			bsPool.Put(b)
 			return
 		}
-		llb.pushBack(&node{buf: b})
 	}
 }
 
