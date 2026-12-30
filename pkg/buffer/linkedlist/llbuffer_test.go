@@ -3,8 +3,11 @@ package linkedlist
 import (
 	"bytes"
 	crand "crypto/rand"
+	"errors"
+	"io"
 	"math/rand"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -99,6 +102,76 @@ func TestLinkedListBuffer_ReadFrom(t *testing.T) {
 	require.EqualValues(t, headLen+dataLen, m)
 	require.EqualValues(t, append(head, data...), buf)
 	require.True(t, llb.IsEmpty())
+}
+
+// dataErrReader returns all of its data together with err in a single Read.
+type dataErrReader struct {
+	data []byte
+	err  error
+}
+
+func (r *dataErrReader) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, r.err
+	}
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	if len(r.data) == 0 {
+		return n, r.err
+	}
+	return n, nil
+}
+
+func TestLinkedListBuffer_ReadFromDataWithError(t *testing.T) {
+	var llb Buffer
+	data := make([]byte, 300)
+	_, err := crand.Read(data)
+	require.NoError(t, err)
+
+	// iotest.DataErrReader returns the last chunk of data together with io.EOF,
+	// which io.Reader allows.
+	n, err := llb.ReadFrom(iotest.DataErrReader(bytes.NewReader(data)))
+	require.NoError(t, err)
+	require.EqualValues(t, len(data), n)
+	require.EqualValues(t, len(data), llb.Buffered())
+	buf := make([]byte, len(data))
+	m, err := llb.Read(buf)
+	require.NoError(t, err)
+	require.EqualValues(t, len(data), m)
+	require.EqualValues(t, data, buf)
+	require.True(t, llb.IsEmpty())
+
+	// Data returned together with an error other than io.EOF must be kept too.
+	errRead := errors.New("read failed")
+	n, err = llb.ReadFrom(&dataErrReader{data: data, err: errRead})
+	require.ErrorIs(t, err, errRead)
+	require.EqualValues(t, len(data), n)
+	require.EqualValues(t, len(data), llb.Buffered())
+	m, err = llb.Read(buf)
+	require.NoError(t, err)
+	require.EqualValues(t, len(data), m)
+	require.EqualValues(t, data, buf)
+	require.True(t, llb.IsEmpty())
+
+	// Reads that return no data must not add empty nodes.
+	n, err = llb.ReadFrom(&emptyReadsReader{empty: 3})
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Zero(t, llb.Len())
+	require.True(t, llb.IsEmpty())
+}
+
+// emptyReadsReader returns (0, nil) for the first empty reads and io.EOF after.
+type emptyReadsReader struct {
+	empty int
+}
+
+func (r *emptyReadsReader) Read([]byte) (int, error) {
+	if r.empty == 0 {
+		return 0, io.EOF
+	}
+	r.empty--
+	return 0, nil
 }
 
 func TestLinkedListBuffer_WriteTo(t *testing.T) {
